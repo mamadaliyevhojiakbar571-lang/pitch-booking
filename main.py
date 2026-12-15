@@ -3,6 +3,8 @@ from fastapi import FastAPI, HTTPException
 from datetime import datetime
 from pydantic import BaseModel
 
+from add_booking import new_start_time, new_end_time
+
 
 class BookingCreate(BaseModel):
     customer_id: int
@@ -16,7 +18,6 @@ app = FastAPI()
 
 @app.get("/pitches")
 def get_pitches():
-    connection = sqlite3.connect("pitch_booking.db")
     cursor = connection.execute("SELECT id, name, location, price FROM pitches")
 
     rows = cursor.fetchall()
@@ -34,4 +35,26 @@ def get_pitches():
 def add_booking(booking: BookingCreate):
     if booking.start_time >= booking.end_time:
         raise HTTPException(status_code=422, detail="Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak")
+    connection = sqlite3.connect("pitch_booking.db")
+    new_start_time = booking.start_time.strftime("%Y-%m-%d %H:%M")
+    new_end_time = booking.end_time.strftime("%Y-%m-%d %H:%M")
+    cursor = connection.execute(
+        """
+        SELECT start_time, end_time
+        FROM bookings
+        WHERE pitch_id = ?
+          AND ? < end_time
+          AND ? > start_time
+        """,
+        (booking.pitch_id, new_start_time, new_end_time)
+    )
+    conflicts = cursor.fetchall()
+    if conflicts:
+        busy_slots = []
+        for start_time, end_time in conflicts:
+            busy_slots.append({"start_time": start_time, "end_time": end_time})
+        connection.close()
+        raise HTTPException(status_code=409, detail={"message": "Bu vaqtda maydon band", "busy_slots": busy_slots})
+
+    connection.close()
     return booking
