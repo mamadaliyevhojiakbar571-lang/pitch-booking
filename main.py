@@ -36,6 +36,7 @@ def add_booking(booking: BookingCreate):
     if booking.start_time >= booking.end_time:
         raise HTTPException(status_code=422, detail="Tugash vaqti boshlanish vaqtidan keyin bo'lishi kerak")
     connection = sqlite3.connect("pitch_booking.db")
+    connection.execute("PRAGMA foreign_keys = ON")
     new_start_time = booking.start_time.strftime("%Y-%m-%d %H:%M")
     new_end_time = booking.end_time.strftime("%Y-%m-%d %H:%M")
     cursor = connection.execute(
@@ -56,5 +57,17 @@ def add_booking(booking: BookingCreate):
         connection.close()
         raise HTTPException(status_code=409, detail={"message": "Bu vaqtda maydon band", "busy_slots": busy_slots})
 
+    try:
+        connection.execute(
+            """
+            INSERT INTO bookings(customer_id, pitch_id, start_time, end_time, status)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (booking.customer_id, booking.pitch_id, new_start_time, new_end_time, 'pending')
+        )
+        connection.commit()
+    except sqlite3.IntegrityError:
+        connection.close()
+        raise HTTPException(status_code=404, detail="Bunday foydalanuvchi yoki maydon bazada mavjud emas!")
     connection.close()
     return booking
